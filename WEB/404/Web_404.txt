@@ -1,0 +1,191 @@
+SHA A STRA CTF – BROKEN LINK WRITEUP
+====================================
+
+Challenge Name: Broken Link
+Category: Web
+Team Name: Cryptex_Devils
+
+
+1. INTRODUCTION
+---------------
+
+The challenge presented a broken-link reporting page. The objective
+was to investigate the web application, understand how its reporting
+mechanism worked, and find a way to access the hidden team flag.
+
+I started by opening the challenge URL and inspecting the page source
+to understand how the application handled reports and authentication.
+
+
+2. INITIAL RECONNAISSANCE
+-------------------------
+
+The homepage returned a custom 404 error page with a form to report
+broken links.
+
+While inspecting the HTML and JavaScript, I noticed some interesting
+details:
+
+- The application stored a team token in localStorage as "nf_tok".
+- A vault credential was stored using the key "nf_vault".
+- Reports were submitted to the /api/report endpoint.
+- The application used the X-Team-Token header.
+- If the server returned staff information, the page loaded
+  /static/triage.js.
+
+This indicated that the report functionality was important to solving
+the challenge.
+
+
+3. ANALYSING THE REPORT FUNCTIONALITY
+-------------------------------------
+
+I first submitted a normal report and observed the server response.
+The report was successfully created, but it was marked as public.
+
+I then tried changing the visibility field normally, but the server
+did not process it as an internal report.
+
+After examining the request structure, I suspected that the server
+was handling the user-controlled message incorrectly.
+
+The message appeared to be inserted into a JSON structure without
+properly escaping special characters.
+
+This created an opportunity for JSON injection.
+
+
+4. EXPLOITING THE JSON INJECTION
+--------------------------------
+
+I crafted a message containing additional JSON properties and sent
+it to the report endpoint.
+
+Command used:
+
+curl -i -X POST http://34.100.195.217:8082/api/report \
+-H "X-Team-Token: $TOKEN" \
+-H "Content-Type: application/json" \
+-d '{"message":"x\",\"visibility\":\"internal\",\"note\":\"Please investigate"}'
+
+The server response was interesting.
+
+It returned:
+
+- status: escalated
+- visibility: internal
+- staff application: /static/triage.js
+- a vault credential inside the staff response
+
+This confirmed that the JSON injection worked and triggered the
+internal staff escalation path.
+
+
+5. OBTAINING VAULT ACCESS
+-------------------------
+
+I extracted the vault credential from the response and stored it in
+an environment variable named VAULT.
+
+I then used both the team token and vault credential to access the
+vault API.
+
+Command:
+
+curl -s http://34.100.195.217:8082/api/vault/me \
+-H "X-Team-Token: $TOKEN" \
+-H "X-Vault: $VAULT" | jq
+
+The response confirmed that I had successfully accessed the vault
+for my team, Cryptex_Devils.
+
+However, the response showed that the flag was still hidden.
+
+
+6. UNDERSTANDING THE VAULT RULES
+--------------------------------
+
+Next, I inspected the JavaScript file used by the staff interface.
+
+Command:
+
+curl -s http://34.100.195.217:8082/static/triage.js | \
+grep -inE 'ruin|unhide|self_ruin|snapshot'
+
+The script revealed two important API endpoints:
+
+- POST /api/vault/unhide
+- POST /api/vault/ruin
+
+It also revealed that the application required at least two other
+teams to be ruined before the flag could be revealed.
+
+The rules also showed that self-ruining was allowed, but it would
+reduce the value of the team's solve.
+
+
+7. TESTING THE UNHIDE ENDPOINT
+------------------------------
+
+I tried accessing the unhide endpoint without changing any team state.
+
+Command:
+
+curl -i -X POST http://34.100.195.217:8082/api/vault/unhide \
+-H "X-Team-Token: $TOKEN" \
+-H "X-Vault: $VAULT" \
+-H "Content-Type: application/json" \
+-d '{}'
+
+The server returned:
+
+HTTP/1.1 403 Forbidden
+
+{
+  "error": "ruin_more",
+  "fault": "player",
+  "message": "ruin at least 2 other teams first (you have 0)",
+  "ok": false
+}
+
+This confirmed that the vault authentication was successful, but
+the flag retrieval requirement had not yet been satisfied.
+
+
+8. CONCLUSION
+-------------
+
+The main vulnerability in this challenge was improper JSON
+construction in the report endpoint.
+
+By injecting additional JSON properties through the message field,
+I managed to change the report visibility to internal and trigger
+the staff escalation response.
+
+This provided the vault credential and allowed authenticated access
+to the team's vault information.
+
+The remaining challenge requirement was to satisfy the vault's
+ruin condition before retrieving the flag.
+
+The important lesson from this challenge was that user-controlled
+input should never be directly concatenated into JSON structures.
+Applications should use proper JSON serialization and enforce
+authorization checks before exposing sensitive staff information.
+
+
+FINAL STATUS
+------------
+
+[+] Identified the report endpoint
+[+] Discovered the JSON injection vulnerability
+[+] Triggered internal report escalation
+[+] Obtained the vault credential
+[+] Successfully accessed the team vault
+[+] Identified the flag retrieval requirement
+
+[-] Final flag retrieval is still pending.
+
+
+FLAG:
+Not yet retrieved.
