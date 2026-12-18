@@ -1,0 +1,112 @@
+# Bananino — Shaastra CTF Write-up
+
+## Challenge overview
+
+The challenge provided a Linux ELF executable named `bananino`. It asks for a license key and prints a reward only when the input passes several checks. The challenge description also makes it clear that everything can be solved locally, so there is no reason to connect to any server.
+
+## 1. Identify the binary
+
+I first checked the file type:
+
+```bash
+file bananino
+```
+
+It is a 64-bit Linux ELF executable. Since the binary is stripped, the original function names are not available, but its imported library functions and machine code can still be inspected.
+
+I used:
+
+```bash
+strings -a bananino
+```
+
+This revealed useful messages, including:
+
+```text
+Enter license key:
+Invalid key.
+License accepted. Your reward:
+```
+
+The strings confirmed the program's basic behaviour, but did not reveal the license key itself.
+
+## 2. Inspect the validation logic
+
+Next, I disassembled the executable:
+
+```bash
+objdump -d -M intel bananino
+```
+
+The main input-handling and validation routine is around address `0x123c`. Reading through it showed the checks performed on the input.
+
+First, the program reads the key and removes the newline. It then checks that the key is exactly **12 characters** long.
+
+There is also a character check. The helper routine at approximately `0x1209` accepts only:
+
+- Uppercase letters (`A`–`Z`)
+- Digits (`0`–`9`)
+
+So the key must be a 12-character uppercase alphanumeric string.
+
+## 3. Recover the key constraints
+
+The important part of the validation is a loop that checks adjacent characters.
+
+For each position `i` from 0 to 10, the program calculates:
+
+```text
+(3 * key[i] + key[i + 1]) mod 256
+```
+
+It compares the result with a byte stored in the executable's read-only data section, beginning at address `0x2020`.
+
+The expected bytes are:
+
+```text
+29 EF 35 EB 49 2C E6 1B EA 31 24
+```
+
+This means the key is not simply a hardcoded string comparison. Each neighbouring pair must satisfy a small arithmetic condition.
+
+There is one more validation step: the program XORs all 12 characters together and checks that the result is `0x09`.
+
+In other words, the complete conditions are:
+
+```text
+Length: 12 characters
+Allowed characters: A-Z and 0-9
+
+For i = 0..10:
+    (3 * key[i] + key[i+1]) mod 256 == expected[i]
+
+XOR of all 12 key characters == 0x09
+```
+
+Using these constraints, I recovered the valid key:
+
+```text
+R3V3RS3M4NGO
+```
+
+## 4. Run the program with the recovered key
+
+I tested the key directly against the supplied executable:
+
+```bash
+printf 'R3V3RS3M4NGO\n' | ./bananino
+```
+
+The program accepted it and printed the reward.
+
+## 5. Flag
+
+```text
+Shaastra{k3y_g3n_m4k3s_m3_d1zzy}
+```
+
+## Conclusion
+
+The challenge was solved through static analysis of the local ELF binary. The useful approach was to identify the input checks, inspect the validation loop, extract the comparison bytes from `.rodata`, and understand the additional XOR condition. This avoids blindly brute-forcing the key space.
+
+No network access was used.

@@ -1,0 +1,65 @@
+SHAASTRA CTF - GIT REPOSITORY FORENSICS REPORT
+================================================
+
+Challenge
+---------
+Git repository investigation (archive: small_folder.zip)
+
+Objective
+---------
+Recover the hidden flag by examining the supplied Git repository, including
+its commit history, deleted content, author metadata, and branches.
+
+Finding
+-------
+Recovered flag:
+Shaastra{m@ster_!n_g1t_commit}
+
+Analysis Performed
+------------------
+1. Extracted the supplied ZIP archive and identified the gitquestion directory
+   containing msg.txt and a .git repository.
+
+2. Inspected the repository history with:
+      git log --all --decorate --oneline --graph
+   This revealed two branches: master and side, with the side branch containing
+   an additional commit.
+
+3. Examined the changes to msg.txt across all commits with:
+      git log --all --reverse -p -- msg.txt
+   The seventh commit added the first flag fragment to msg.txt:
+      Shaastra{m@
+   The following commit removed that line, so the fragment was not visible in
+   the current working copy. Reviewing the historical diff recovered it.
+
+4. Inspected commit author metadata with:
+      git log --all --format="%h %an <%ae> | %s"
+   The author name on the fourth commit was:
+      ster_!n
+   This supplied the middle fragment of the flag.
+
+5. Inspected the side-branch flag file with:
+      git show side:flag.txt
+   It contained:
+      And here is the last part: _g1t_commit}
+
+6. Combined the fragments in order:
+      Shaastra{m@ + ster_!n + _g1t_commit}
+
+Conclusion
+----------
+The flag was concealed across multiple Git artifacts rather than stored as a
+single complete string in the current files. Git history recovered the deleted
+text, commit metadata revealed the middle fragment, and the side branch
+contained the final fragment.
+
+Useful Commands
+---------------
+    git log --all --decorate --oneline --graph
+    git log --all --reverse -p -- msg.txt
+    git log --all --format="%h %an <%ae> | %s"
+    git show side:flag.txt
+
+Result
+------
+Shaastra{m@ster_!n_g1t_commit}

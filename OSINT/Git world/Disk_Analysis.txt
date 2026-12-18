@@ -1,0 +1,116 @@
+DISK ANALYSIS – SHA A S T R A CTF WRITE-UP
+=============================================
+
+Challenge
+---------
+We found a disk while surfing through the internet. Analyze it.
+
+Flag format: Shaastra{...}
+
+
+Overview
+--------
+The challenge provided a ZIP archive containing a raw disk image. The flag was
+not stored in one obvious place. I had to inspect the disk contents, find a
+script containing an encoded part of the flag, and then look at an image that
+contained the remaining part.
+
+
+1. Extract the disk image
+-------------------------
+First, I listed the archive contents and extracted the image:
+
+    unzip -l diskkkk.zip
+    unzip diskkkk.zip
+
+The archive contained a 100 MB raw disk image named:
+
+    diskkkk.img
+
+I checked the image type:
+
+    file diskkkk.img
+
+The output identified it as a DOS/MBR disk image with a Linux partition
+(type 0x83). The partition starts at sector 2048.
+
+
+2. Inspect the partition
+------------------------
+The partition start sector is 2048. With a sector size of 512 bytes, the
+partition begins at byte offset:
+
+    2048 * 512 = 1048576
+
+On a Linux system with The Sleuth Kit installed, the partition layout can be
+checked with:
+
+    mmls diskkkk.img
+
+The partition can be mounted read-only using the calculated offset:
+
+    sudo mkdir -p /mnt/disk
+    sudo mount -o ro,loop,offset=1048576 diskkkk.img /mnt/disk
+
+Mounting read-only is a good practice when examining disk evidence because
+it avoids intentionally modifying the original filesystem.
+
+
+3. Find the suspicious script
+-----------------------------
+While inspecting the filesystem, I found a file named:
+
+    notasecret.sh
+
+It was located in the Desktop directory.
+
+The filename looked suspicious, so I opened the script and checked its
+contents. It contained an encoded string rather than showing the complete
+flag directly.
+
+The encoded content was Base64. After decoding it, I recovered the first
+part of the flag:
+
+    Shaastra{Th!s_1s
+
+
+4. Recover the remaining part from the image
+--------------------------------------------
+The disk also contained an image named:
+
+    flag.png
+
+When I opened the image, it showed the handwritten text:
+
+    _the_fl@g}
+
+This was the missing ending of the flag. The image was important because
+the remaining characters were not included in the decoded script content.
+
+
+5. Reconstruct the flag
+-----------------------
+Combining the decoded text from notasecret.sh with the text shown in
+flag.png gives:
+
+    Shaastra{Th!s_1s + _the_fl@g}
+
+Therefore, the complete flag is:
+
+    Shaastra{Th!s_1s_the_fl@g}
+
+
+Conclusion
+----------
+This challenge was a small disk-forensics exercise. The useful clues were
+the Linux partition inside the raw image, the not-so-secret shell script
+containing Base64 data, and the image that held the rest of the flag.
+
+The main lesson is to inspect the whole filesystem instead of relying only
+on filenames or searching for the flag string directly. Scripts, images,
+and other ordinary-looking files can each contain part of the evidence.
+
+
+Flag
+----
+Shaastra{Th!s_1s_the_fl@g}

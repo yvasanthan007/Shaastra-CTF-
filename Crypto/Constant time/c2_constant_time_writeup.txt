@@ -1,0 +1,92 @@
+Shaastra CTF Write-up: c2_constant_time
+======================================
+
+Challenge summary
+-----------------
+The challenge provides a small AES-like Python implementation, a public
+plaintext memo, and encrypted copies of the memo and a prize-vault file. Both
+files were encrypted with the same missing 128-bit key. The goal is to recover
+the key from the known plaintext/ciphertext pair and then decrypt the vault.
+
+Files provided:
+- ctaes.py       The modified AES implementation
+- memo.txt       The public plaintext memo
+- memo.txt.enc   The encrypted version of memo.txt
+- vault.txt.enc  The encrypted prize-vault file
+
+1. Inspecting the implementation
+--------------------------------
+I started by reading ctaes.py, especially the sbox() function and the AES
+round/key-schedule code.
+
+The comment in the file gives away the important change: the developer
+removed the GF(2^8) multiplicative-inverse step and kept only the AES affine
+transformation. The implementation is:
+
+    def sbox(x):
+        return x ^ rotl8(x, 1) ^ rotl8(x, 2) ^ rotl8(x, 3) ^ rotl8(x, 4) ^ 0x63
+
+That is not the complete AES S-box. In normal AES, the affine transformation
+is applied to the multiplicative inverse of the input (with the usual special
+handling for zero). Here, the inverse is missing.
+
+This matters because XOR, bit rotations, and a fixed constant are all affine
+operations over GF(2). Consequently, this replacement S-box is affine rather
+than nonlinear. The key expansion also uses this same S-box, so the key
+schedule remains affine as well.
+
+2. Turning the known plaintext into equations
+---------------------------------------------
+The memo is public, so I have both the plaintext in memo.txt and its matching
+ciphertext in memo.txt.enc. The files are encrypted using ECB mode, and the
+same key was also used for vault.txt.enc.
+
+Because every operation in this modified cipher is affine over individual
+bits, the encrypted memo is an affine function of the 128 key bits when the
+plaintext is fixed.
+
+I used the following method to recover the key:
+
+- Encrypt the known memo with an all-zero 128-bit key. This gives a baseline
+  ciphertext.
+- Encrypt the same memo 128 more times. In each run, set exactly one key bit
+  to 1 and leave the other 127 bits at 0.
+- XOR each of those ciphertexts with the baseline. This gives the contribution
+  of that individual key bit to every output bit.
+- For every bit in the known ciphertext, combine those contributions to form
+  a linear equation over GF(2). The known ciphertext supplies the right-hand
+  side of each equation.
+- Solve the resulting system with Gaussian elimination over GF(2), where
+  addition is XOR.
+
+The memo ciphertext provides more than enough equations. The system has full
+rank (128), so it determines one unique 128-bit key.
+
+3. Recovered key
+----------------
+The recovered AES-128-sized key is:
+
+    76bba2c68c5ad5edb0aa0eef76413e46
+
+4. Decrypting the vault
+-----------------------
+With the recovered key, I used the supplied implementation's decrypt_ecb()
+function to decrypt vault.txt.enc. The decrypted content is:
+
+    PRIVATE // prize vault release code
+    code: Shaastra{no.inverse.no.nonlinearity.no.secret.a6d3}
+    do not forward.
+
+Flag
+----
+
+    Shaastra{no.inverse.no.nonlinearity.no.secret.a6d3}
+
+Conclusion
+----------
+The mistake was not simply using a different S-box implementation. The
+engineer removed the multiplicative inverse that provides the AES S-box's
+nonlinearity. The remaining affine transformation made the cipher's output
+bits linearly related to the key bits for a known plaintext. Since the memo
+was public and the same key was reused for the vault, solving the equations
+recovered the key and exposed the prize-vault code.
